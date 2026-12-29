@@ -1,0 +1,31 @@
+{
+  "name": "starwish-2027",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k \"vite --host 0.0.0.0\" \"node server/index.mjs\"",
+    "build": "vite build",
+    "render": "node server/render-cli.mjs",
+    "still": "node tools/still.mjs"
+  },
+  "dependencies": {
+    "@fontsource/cinzel": "^6.0.0",
+    "@fontsource/ma-shan-zheng": "^6.0.0",
+    "@fontsource/noto-serif-sc": "^6.0.0",
+    "@fontsource/zcool-kuaile": "^6.0.0",
+    "@remotion/bundler": "4.0.551",
+    "@remotion/player": "4.0.551",
+    "@remotion/renderer": "4.0.551",
+    "cors": "2.8.5",
+    "express": "4.21.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "4.3.4",
+    "concurrently": "9.1.2",
+    "vite": "6.0.7"
+  }
+}

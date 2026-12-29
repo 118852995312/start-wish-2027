@@ -1,0 +1,13 @@
+# 依赖与构建产物
+node_modules/
+dist/
+
+# 渲染输出：成片视频体积较大，可用 `npm run render` 重新生成（renders/preview 预览图保留入库）
+renders/*.mp4
+renders/check-*/
+renders/check-*
+
+# 其它
+*.log
+.DS_Store
+Thumbs.db
