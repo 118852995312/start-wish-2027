@@ -7,10 +7,17 @@ import { Lantern, LanternDefs } from '../remotion/components/Lantern.jsx';
 const DURATION = 870; // 29 秒 × 30fps（前 27 秒原时间轴 + 最后 2 秒延长祝福信展示）
 
 const defaults = {
-  receiver: '倩倩',
+  receiver: '小白',
   blessing: '愿新的一年，所遇皆美好，所行皆坦途。愿你眼里有光，心中有爱，奔赴每一个值得期待的明天。',
   sender: '小明',
 };
+
+// 默认祝福语模板，用户可以直接点选，也可以在文本框里修改
+const blessingPresets = [
+  { key: 'family', label: '给家人', text: '愿家里的每一天都暖暖的，岁岁平安，年年顺遂，团团圆圆。' },
+  { key: 'friend', label: '给朋友', text: '愿新的一年好运常伴，烦恼不找你，我们的故事还在继续，一起闪闪发光。' },
+  { key: 'colleague', label: '给同事', text: '愿新的一年工作顺利，事业更上一层楼，身体健康，步步高升，新年快乐。' },
+];
 
 // 页面主视觉：和视频里同一只小羊（复用同一个 Lamb 组件），会挥手、眨眼、摇铃铛
 function HeroLamb() {
@@ -84,15 +91,132 @@ function HeroLamb() {
   );
 }
 
+// 在本浏览器记住最近一次生成的任务编号或视频地址，关闭页面后重新打开仍可继续查看
+const JOB_KEY = 'starwish-2027-job';
+const JOB_TTL = 24 * 60 * 60 * 1000; // 与服务器保留时间一致
+
+function readSaved() {
+  try {
+    const v = JSON.parse(localStorage.getItem(JOB_KEY) || 'null');
+    if (v && Date.now() - v.savedAt < JOB_TTL) return v;
+    localStorage.removeItem(JOB_KEY);
+  } catch {
+    // 无痕模式或禁用存储时忽略
+  }
+  return null;
+}
+
+function writeSaved(v) {
+  try {
+    if (v) localStorage.setItem(JOB_KEY, JSON.stringify({ ...v, savedAt: Date.now() }));
+    else localStorage.removeItem(JOB_KEY);
+  } catch {
+    // 无痕模式或禁用存储时忽略
+  }
+}
+
+// 在本浏览器保存收件人、祝福语、署名的草稿。每次修改后刷新保存时间，7 天未修改则失效
+const DRAFT_KEY = 'starwish-2027-draft';
+const DRAFT_TTL = 7 * 24 * 60 * 60 * 1000;
+
+function readDraft() {
+  try {
+    const v = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    if (v && Date.now() - v.savedAt < DRAFT_TTL) {
+      return {
+        receiver: typeof v.receiver === 'string' ? v.receiver : defaults.receiver,
+        blessing: typeof v.blessing === 'string' ? v.blessing : defaults.blessing,
+        sender: typeof v.sender === 'string' ? v.sender : defaults.sender,
+      };
+    }
+    localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // 无痕模式或禁用存储时忽略
+  }
+  return null;
+}
+
+function writeDraft(form) {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...form, savedAt: Date.now() }));
+  } catch {
+    // 无痕模式或禁用存储时忽略
+  }
+}
+
 export default function App() {
-  const [form, setForm] = useState(defaults);
-  const [busy, setBusy] = useState(false);
-  const [videoUrl, setVideoUrl] = useState('');
-  const [message, setMessage] = useState('');
-  const [msgKind, setMsgKind] = useState('idle'); // idle | busy | ok | error
+  const [form, setForm] = useState(() => readDraft() || defaults);
+  const formTouched = useRef(false); // 只有用户真正修改过内容才写入草稿，单纯打开页面不刷新保存时间
+  const [initial] = useState(() => readSaved());
+  const [submitting, setSubmitting] = useState(false); // 正在提交请求
+  const [jobId, setJobId] = useState(() => (initial?.url ? '' : initial?.jobId || '')); // 正在渲染的任务
+  const [videoUrl, setVideoUrl] = useState(() => initial?.url || '');
+  const [message, setMessage] = useState(() => {
+    if (initial?.url) return '视频已经生成！可以在下方预览并保存 MP4。';
+    if (initial?.jobId) return '小羊正在赶往钟楼，为你渲染专属视频……';
+    return '';
+  });
+  const [msgKind, setMsgKind] = useState(() => (initial?.url ? 'ok' : initial?.jobId ? 'busy' : 'idle')); // idle | busy | ok | error
+  const busy = submitting || Boolean(jobId);
   const playerRef = useRef(null);
+
+  // 轮询任务状态。渲染在服务器上进行，页面关闭不影响，重新打开后会接着查询
+  useEffect(() => {
+    if (!jobId) return undefined;
+    let cancelled = false;
+    let timer;
+    const poll = async () => {
+      try {
+        const res = await fetch(`/api/jobs/${jobId}`);
+        if (cancelled) return;
+        if (res.status === 404) {
+          writeSaved(null);
+          setJobId('');
+          setMsgKind('error');
+          setMessage('找不到之前的任务，可能已过期或服务器已重启，请重新生成。');
+          return;
+        }
+        const data = await res.json();
+        if (cancelled) return;
+        if (data.status === 'done') {
+          writeSaved({ url: data.url });
+          setVideoUrl(data.url);
+          setJobId('');
+          setMsgKind('ok');
+          setMessage('视频已经生成！可以在下方预览并保存 MP4。');
+          return;
+        }
+        if (data.status === 'error') {
+          writeSaved(null);
+          setJobId('');
+          setMsgKind('error');
+          setMessage(data.error || '生成失败，请稍后重试。');
+          return;
+        }
+        timer = setTimeout(poll, 3000);
+      } catch {
+        // 网络暂时断开时继续重试
+        if (!cancelled) timer = setTimeout(poll, 5000);
+      }
+    };
+    poll();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [jobId]);
+  useEffect(() => {
+    if (formTouched.current) writeDraft(form);
+  }, [form]);
   const inputProps = useMemo(() => ({ receiver: form.receiver, blessing: form.blessing, sender: form.sender }), [form]);
-  const update = (key) => (e) => setForm((v) => ({ ...v, [key]: e.target.value }));
+  const update = (key) => (e) => {
+    formTouched.current = true;
+    setForm((v) => ({ ...v, [key]: e.target.value }));
+  };
+  const applyPreset = (text) => {
+    formTouched.current = true;
+    setForm((v) => ({ ...v, blessing: text }));
+  };
 
   async function generate() {
     if (!form.receiver.trim() || !form.blessing.trim() || !form.sender.trim()) {
@@ -100,10 +224,11 @@ export default function App() {
       setMsgKind('error');
       return;
     }
-    setBusy(true);
+    setSubmitting(true);
     setMsgKind('busy');
-    setMessage('小羊正在赶往钟楼，为你渲染专属视频……约需 1～3 分钟，请保持页面开启。');
+    setMessage('小羊正在赶往钟楼，为你渲染专属视频……约需 1～3 分钟。关闭页面后重新打开，会继续显示进度。');
     setVideoUrl('');
+    writeSaved(null);
     try {
       const res = await fetch('/api/render', {
         method: 'POST',
@@ -112,14 +237,13 @@ export default function App() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || '生成失败');
-      setVideoUrl(data.url);
-      setMsgKind('ok');
-      setMessage('视频已经生成！可以在下方预览并保存 MP4。');
+      writeSaved({ jobId: data.jobId });
+      setJobId(data.jobId);
     } catch (err) {
       setMsgKind('error');
       setMessage(err.message || '生成失败，请检查渲染服务是否已启动。');
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   }
 
@@ -167,8 +291,23 @@ export default function App() {
             <span className="label-text">送给谁 <small>收件人</small></span>
             <input maxLength={16} value={form.receiver} onChange={update('receiver')} placeholder="例如：亲爱的妈妈" />
           </label>
+          <div className="preset-group">
+            <span className="label-text">选一句祝福 <small>可直接点选</small></span>
+            <div className="preset-row">
+              {blessingPresets.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  className={`preset-btn${form.blessing === p.text ? ' active' : ''}`}
+                  onClick={() => applyPreset(p.text)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <label>
-            <span className="label-text">写下祝福 <small>最多 100 字</small></span>
+            <span className="label-text">写下祝福 <small>最多 100 字，可自由修改</small></span>
             <textarea maxLength={100} rows={4} value={form.blessing} onChange={update('blessing')} placeholder="写下一句想对 TA 说的话……" />
             <span className="counter">{form.blessing.length}/100</span>
           </label>
@@ -222,8 +361,8 @@ export default function App() {
           </div>
           <p className="preview-note">修改左侧文字后，预览会同步更新；点播放即可观看完整五个场景（可拖动进度条回到片头）。</p>
           {videoUrl && (
-            <a className="download" href={videoUrl} download>
-              ↓ 保存 MP4 视频
+            <a className="download" href={videoUrl} download="starwish-2027.mp4">
+              ↓ 下载 MP4 视频
             </a>
           )}
         </div>
