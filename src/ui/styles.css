@@ -316,6 +316,38 @@ body::before {
   pointer-events: none;
 }
 
+.preset-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.preset-btn {
+  flex: 1 1 0;
+  min-width: 96px;
+  padding: 9px 12px;
+  border-radius: 999px;
+  border: 1px solid #e0b872;
+  background: #fff8ea;
+  color: #8a5a2c;
+  font: 600 13px 'Noto Serif SC', 'Microsoft YaHei', serif;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.preset-btn:hover {
+  background: #fbeed6;
+}
+.preset-btn.active {
+  background: linear-gradient(100deg, #ffe89a 0%, #f6c453 55%, #e0a12e 100%);
+  color: #5a1a0c;
+  border-color: #c9892a;
+}
+
 .tip {
   margin: 18px 0 16px;
   padding: 11px 14px;
